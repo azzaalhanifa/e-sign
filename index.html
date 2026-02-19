@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Tanda Tangan QR Digital - Visual Placement & Resizing</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 20px; background-color: #f0f2f5; display: flex; flex-direction: column; align-items: center;}
+        .container { display: flex; flex-wrap: wrap; gap: 20px; width: 100%; max-width: 1200px; align-items: flex-start; justify-content: center; }
+        
+        .card { background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); flex: 1; min-width: 300px; max-width: 400px; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; font-weight: bold; margin-bottom: 8px; color: #333; }
+        input[type="text"], input[type="file"], select { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px; }
+        
+        .surat-builder { display: flex; gap: 8px; align-items: center; }
+        .surat-builder input, .surat-builder select { padding: 8px; }
+        .surat-builder span { font-size: 1.2em; color: #666; font-weight: bold; }
+        .preview-surat { margin-top: 8px; font-size: 0.9em; color: #0056b3; font-weight: bold; background: #e9ecef; padding: 8px; border-radius: 4px; text-align: center;}
+
+        button { background: #0056b3; color: white; padding: 12px 15px; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; width: 100%; font-weight: bold; margin-top: 10px; transition: 0.3s; }
+        button:hover { background: #004494; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        
+        #loading { display: none; text-align: center; margin-top: 15px; font-weight: bold; color: #0056b3; }
+        #qrcode-container { display: none; }
+
+        /* AREA VISUAL PDF */
+        .pdf-viewer-section { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); flex: 2; min-width: 300px; display: flex; flex-direction: column; align-items: center; overflow: hidden;}
+        .pdf-controls-row { display: flex; gap: 15px; margin-bottom: 10px; align-items: center; width: 100%; justify-content: space-between; flex-wrap: wrap;}
+        .pdf-nav { display: flex; gap: 5px; align-items: center; }
+        .pdf-nav button { width: auto; padding: 5px 15px; margin: 0; }
+        
+        /* Kontrol Slider Ukuran */
+        .resize-control { display: flex; align-items: center; gap: 10px; background: #f8f9fa; padding: 5px 10px; border-radius: 5px; border: 1px solid #ddd;}
+        input[type=range] { width: 120px; cursor: pointer; }
+        
+        #pdf-wrapper { position: relative; border: 1px solid #999; box-shadow: 2px 2px 5px rgba(0,0,0,0.2); overflow: hidden; background: #fff; margin-top: 10px;}
+        #pdf-canvas { display: block; max-width: 100%; height: auto; }
+        
+        /* KOTAK DRAG & DROP TANDA TANGAN (Ukuran awal diatur via JS) */
+        #draggable-signature {
+            position: absolute; 
+            /* Width & Height akan diatur dinamis oleh JS */
+            border: 2px dashed #d9534f; background: rgba(217, 83, 79, 0.2); 
+            cursor: grab; display: none; align-items: center; justify-content: center; padding: 5px; 
+            box-sizing: border-box; color: #d9534f; font-size: 12px; font-weight: bold;
+            user-select: none; touch-action: none; overflow: hidden;
+            text-align: center;
+        }
+        #draggable-signature:active { cursor: grabbing; background: rgba(217, 83, 79, 0.4); }
+    </style>
+</head>
+<body>
+
+<h2 style="text-align: center; color: #333; width: 100%;">E-Sign QR Generator - Penempatan & Ukuran Visual</h2>
+
+<div class="container">
+    <div class="card">
+        <div class="form-group">
+            <label>Format Nomor Surat:</label>
+            <div class="surat-builder">
+                <input type="text" id="noUrut" placeholder="No (001)" style="flex: 1;" required>
+                <span>/</span>
+                <select id="kodeSurat" style="flex: 1.5;" required>
+                    <option value="SK">SK</option>
+                    <option value="SPK">SPK</option>
+                    <option value="ST">ST</option>
+                    <option value="SP">SP</option>
+                    <option value="KET">KET</option>
+                    <option value="BA">BA</option>
+                </select>
+                <span>/</span>
+                <input type="text" id="departemen" placeholder="Dept" style="flex: 1.2;" required>
+                <span>/</span>
+                <div id="bulanTahunBox" style="flex: 1; text-align: center; font-weight: bold; background:#f8f9fa; padding:8px; border:1px solid #ccc; border-radius:4px;">-</div>
+            </div>
+            <div class="preview-surat"><span id="previewTeks">001/SK/INSTANSI/...</span></div>
+        </div>
+        
+        <div class="form-group">
+            <label>Nama Penandatangan:</label>
+            <input type="text" id="namaPenandatangan" placeholder="Nama Lengkap & Gelar" required>
+        </div>
+
+        <div class="form-group">
+            <label>Upload File PDF:</label>
+            <input type="file" id="filePdf" accept="application/pdf" required>
+        </div>
+
+        <button id="btnProses" onclick="prosesDokumen()" disabled>Beri Tanda Tangan QR & Unduh</button>
+        <div id="loading">Memproses dokumen... Mohon tunggu...</div>
+    </div>
+
+    <div class="pdf-viewer-section">
+        <div class="pdf-controls-row">
+            <div class="pdf-nav">
+                <button onclick="prevPage()">◀</button>
+                <span style="font-size: 0.9em;">Hal: <span id="page_num">0</span> / <span id="page_count">0</span></span>
+                <button onclick="nextPage()">▶</button>
+            </div>
+            <div class="resize-control">
+                <label for="resizeSlider" style="margin:0; font-size:0.9em;">Ukuran:</label>
+                <input type="range" id="resizeSlider" min="0.5" max="2" step="0.1" value="1">
+                <span id="sliderValue" style="font-size:0.8em; font-weight:bold;">1.0x</span>
+            </div>
+        </div>
+        <p style="font-size: 12px; color: #666; margin-top: 0;">*Geser dan atur ukuran kotak merah untuk posisi tanda tangan.</p>
+        
+        <div id="pdf-wrapper">
+            <canvas id="pdf-canvas"></canvas>
+            <div id="draggable-signature">
+                 Area QR & Teks
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="qrcode-container"></div>
+
+<script>
+    // Konfigurasi API
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzd7MmdLMzjQvpRTWEryn8SYOZaamXv8xQbMClnwN3coQ0URgKGeJxLbV3WdHsYcdbO/exec';
+
+    // --- LOGIKA NOMOR SURAT ---
+    const noUrut = document.getElementById('noUrut');
+    const kodeSurat = document.getElementById('kodeSurat');
+    const departemen = document.getElementById('departemen');
+    const previewTeks = document.getElementById('previewTeks');
+    const bulanTahunBox = document.getElementById('bulanTahunBox');
+    let bulanRomawi = "", tahunSekarang = "";
+    function inisialisasiTanggal() {
+        const waktu = new Date();
+        tahunSekarang = waktu.getFullYear();
+        const romawi = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+        bulanRomawi = romawi[waktu.getMonth()];
+        bulanTahunBox.innerText = `${bulanRomawi}/${tahunSekarang}`;
+        updatePreview();
+    }
+    function updatePreview() {
+        const n = noUrut.value || "000";
+        const k = kodeSurat.value;
+        const d = departemen.value || "INSTANSI";
+        previewTeks.innerText = `${n}/${k}/${d}/${bulanRomawi}/${tahunSekarang}`;
+    }
+    noUrut.addEventListener('input', updatePreview);
+    kodeSurat.addEventListener('change', updatePreview);
+    departemen.addEventListener('input', updatePreview);
+    inisialisasiTanggal();
+
+    // --- LOGIKA PDF.JS, DRAG, DAN RESIZE ---
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+    
+    let pdfDocJs = null, pageNum = 1, pageRendering = false, pageNumPending = null, scale = 1.5;
+    let canvas = document.getElementById('pdf-canvas'), ctx = canvas.getContext('2d');
+    let pdfFileBuffer = null;
+    let originalPdfWidth = 0, originalPdfHeight = 0;
+
+    const fileInput = document.getElementById('filePdf');
+    const dragBox = document.getElementById('draggable-signature');
+    const btnProses = document.getElementById('btnProses');
+    const resizeSlider = document.getElementById('resizeSlider');
+    const sliderValueDisplay = document.getElementById('sliderValue');
+
+    // Ukuran dasar kotak tanda tangan (saat skala 1.0x)
+    const BASE_WIDTH = 260;
+    const BASE_HEIGHT = 80;
+
+    // Inisialisasi ukuran awal kotak
+    function updateBoxSize(scaleFactor) {
+        dragBox.style.width = (BASE_WIDTH * scaleFactor) + 'px';
+        dragBox.style.height = (BASE_HEIGHT * scaleFactor) + 'px';
+        sliderValueDisplay.innerText = scaleFactor + 'x';
+    }
+    // Set ukuran awal
+    updateBoxSize(resizeSlider.value);
+
+    // Event Listener untuk Slider
+    resizeSlider.addEventListener('input', function(e) {
+        updateBoxSize(e.target.value);
+    });
+
+    fileInput.addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if(file.type !== "application/pdf") { alert("Harap upload file PDF!"); return; }
+        const fileReader = new FileReader();
+        fileReader.onload = function() {
+            pdfFileBuffer = new Uint8Array(this.result);
+            pdfjsLib.getDocument({data: pdfFileBuffer}).promise.then(function(pdfDoc_) {
+                pdfDocJs = pdfDoc_;
+                document.getElementById('page_count').textContent = pdfDocJs.numPages;
+                pageNum = 1; renderPage(pageNum);
+                dragBox.style.display = 'flex'; // Munculkan kotak
+                // Reset posisi kotak ke default
+                dragBox.style.top = '50px'; dragBox.style.left = '50px';
+                btnProses.disabled = false;
+            });
+        };
+        fileReader.readAsArrayBuffer(file);
+    });
+
+    function renderPage(num) {
+        pageRendering = true;
+        pdfDocJs.getPage(num).then(function(page) {
+            const viewport = page.getViewport({scale: scale});
+            originalPdfWidth = viewport.width / scale;
+            originalPdfHeight = viewport.height / scale;
+            canvas.height = viewport.height; canvas.width = viewport.width;
+            const renderContext = { canvasContext: ctx, viewport: viewport };
+            page.render(renderContext).promise.then(function() {
+                pageRendering = false;
+                if (pageNumPending !== null) { renderPage(pageNumPending); pageNumPending = null; }
+            });
+        });
+        document.getElementById('page_num').textContent = num;
+    }
+    function queueRenderPage(num) { if (pageRendering) { pageNumPending = num; } else { renderPage(num); } }
+    function prevPage() { if (pageNum <= 1) return; pageNum--; queueRenderPage(pageNum); }
+    function nextPage() { if (pageNum >= pdfDocJs.numPages) return; pageNum++; queueRenderPage(pageNum); }
+
+    // Logika Seret (Drag & Drop)
+    let isDragging = false; let offsetX, offsetY;
+    dragBox.addEventListener('mousedown', startDrag); dragBox.addEventListener('touchstart', startDrag, {passive:false});
+    document.addEventListener('mousemove', doDrag); document.addEventListener('touchmove', doDrag, {passive:false});
+    document.addEventListener('mouseup', endDrag); document.addEventListener('touchend', endDrag);
+
+    function startDrag(e) {
+        isDragging = true;
+        const clientX = e.clientX || e.touches[0].clientX;
+        const clientY = e.clientY || e.touches[0].clientY;
+        offsetX = clientX - dragBox.getBoundingClientRect().left;
+        offsetY = clientY - dragBox.getBoundingClientRect().top;
+    }
+    function doDrag(e) {
+        if (!isDragging) return;
+        if(e.touches) e.preventDefault(); 
+        const clientX = e.clientX || e.touches[0].clientX;
+        const clientY = e.clientY || e.touches[0].clientY;
+        const wrapperRect = document.getElementById('pdf-wrapper').getBoundingClientRect();
+        let x = clientX - wrapperRect.left - offsetX;
+        let y = clientY - wrapperRect.top - offsetY;
+        // Batasi agar tidak keluar area
+        if (x < 0) x = 0; if (y < 0) y = 0;
+        if (x + dragBox.offsetWidth > wrapperRect.width) x = wrapperRect.width - dragBox.offsetWidth;
+        if (y + dragBox.offsetHeight > wrapperRect.height) y = wrapperRect.height - dragBox.offsetHeight;
+        dragBox.style.left = x + 'px'; dragBox.style.top = y + 'px';
+    }
+    function endDrag() { isDragging = false; }
+
+
+    // --- FUNGSI UTAMA PROSES DOKUMEN ---
+    async function prosesDokumen() {
+        const nomorSuratFinal = previewTeks.innerText;
+        const namaPenandatangan = document.getElementById('namaPenandatangan').value;
+        
+        if (!noUrut.value || !departemen.value || !namaPenandatangan || !pdfFileBuffer) {
+            alert("Harap isi semua kolom data!"); return;
+        }
+
+        document.getElementById('loading').style.display = 'block';
+        btnProses.disabled = true;
+        
+        try {
+            const token = Math.random().toString(36).substring(2, 10).toUpperCase();
+            const namaDokumen = fileInput.files[0].name;
+            const waktuSekarang = new Date().toLocaleString("id-ID");
+            const urlVerifikasi = `https://sistem-ttd-anda.github.io/verify.html?token=${token}`;
+            const qrBase64 = await generateQRCodeBase64(urlVerifikasi);
+
+            // 1. Hitung Skala dari Slider
+            const scaleFactor = parseFloat(resizeSlider.value);
+
+            // 2. Hitung Koordinat Posisi
+            const wrapperW = document.getElementById('pdf-wrapper').offsetWidth;
+            const wrapperH = document.getElementById('pdf-wrapper').offsetHeight;
+            const boxXHtml = parseFloat(dragBox.style.left || 50);
+            const boxYHtml = parseFloat(dragBox.style.top || 50);
+            const boxHeightHtml = dragBox.offsetHeight; // Tinggi kotak aktual di HTML
+
+            const scaleX = originalPdfWidth / wrapperW;
+            const scaleY = originalPdfHeight / wrapperH;
+
+            const pdfTargetX = boxXHtml * scaleX;
+            // Koordinat Y di PDF dihitung dari bawah. Kita gunakan tinggi kotak aktual untuk mendapatkan titik bawahnya.
+            const pdfTargetY = originalPdfHeight - ((boxYHtml + boxHeightHtml) * scaleY);
+
+            // 3. Modifikasi PDF dengan parameter posisi dan skala
+            await modifikasiPDF(qrBase64, token, namaPenandatangan, waktuSekarang, nomorSuratFinal, pdfTargetX, pdfTargetY, pageNum, scaleFactor);
+            await kirimKeDatabase(token, nomorSuratFinal, namaPenandatangan, namaDokumen);
+
+            alert("Berhasil! PDF telah diunduh dengan ukuran tanda tangan yang disesuaikan.");
+            
+        } catch (error) {
+            console.error(error); alert("Terjadi kesalahan: " + error.message);
+        } finally {
+            document.getElementById('loading').style.display = 'none'; btnProses.disabled = false;
+        }
+    }
+
+    function generateQRCodeBase64(text) {
+        return new Promise((resolve) => {
+            const container = document.getElementById('qrcode-container'); container.innerHTML = ''; 
+            // Generate QR dengan resolusi tinggi agar tidak pecah saat diperbesar
+            new QRCode(container, { text: text, width: 300, height: 300, correctLevel : QRCode.CorrectLevel.H });
+            setTimeout(() => {
+                const img = container.querySelector('img');
+                const canvasQr = container.querySelector('canvas');
+                if (img && img.src) resolve(img.src); else resolve(canvasQr.toDataURL('image/png'));
+            }, 500);
+        });
+    }
+
+    // Fungsi Modifikasi PDF dengan dukungan Scale Factor
+    async function modifikasiPDF(qrUrl, token, nama, waktu, noSurat, targetX, targetY, targetPageNum, scaleFactor) {
+        const pdfDoc = await PDFLib.PDFDocument.load(pdfFileBuffer);
+        const helveticaFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+        const helveticaBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+        const qrImage = await pdfDoc.embedPng(qrUrl);
+        const pages = pdfDoc.getPages();
+        const pageToSign = pages[targetPageNum - 1]; 
+        
+        // --- PENERAPAN SKALA PADA ELEMEN PDF ---
+        // Ukuran dasar dikalikan dengan faktor skala slider
+        const baseQrSize = 65;
+        const baseSpacing = 15;
+        const baseFontSizeHeader = 9;
+        const baseFontSizeNama = 12;
+        const baseLineHeightSmall = 12;
+        const baseLineHeightBig = 14;
+
+        const finalQrSize = baseQrSize * scaleFactor;
+        const finalSpacing = baseSpacing * scaleFactor;
+        const fsHeader = baseFontSizeHeader * scaleFactor;
+        const fsNama = baseFontSizeNama * scaleFactor;
+        const lhSmall = baseLineHeightSmall * scaleFactor;
+        const lhBig = baseLineHeightBig * scaleFactor;
+
+        // 1. Gambar QR Code (koordinat Y awal perlu disesuaikan sedikit agar pas di tengah kotak visual)
+        const qrYAdjusted = targetY + (5 * scaleFactor);
+        pageToSign.drawImage(qrImage, { x: targetX, y: qrYAdjusted, width: finalQrSize, height: finalQrSize });
+
+        // 2. Tulis Teks (Posisi dan ukuran font menyesuaikan skala)
+        const textX = targetX + finalQrSize + finalSpacing;
+        // Titik mulai teks Y dihitung dari posisi QR ditambah offset tertentu yang diskalakan
+        let textY = qrYAdjusted + (52 * scaleFactor); 
+
+        pageToSign.drawText("Ditandatangani secara elektronik:", { x: textX, y: textY, size: fsHeader, font: helveticaFont, color: PDFLib.rgb(0.4, 0.4, 0.4) });
+        textY -= lhBig;
+        pageToSign.drawText(nama, { x: textX, y: textY, size: fsNama, font: helveticaBold, color: PDFLib.rgb(0, 0, 0) });
+        textY -= lhBig;
+        pageToSign.drawText(`No: ${noSurat}`, { x: textX, y: textY, size: fsHeader, font: helveticaFont });
+        textY -= lhSmall;
+        pageToSign.drawText(`Tgl: ${waktu}`, { x: textX, y: textY, size: fsHeader, font: helveticaFont });
+        textY -= lhSmall;
+        pageToSign.drawText(`ID: ${token}`, { x: textX, y: textY, size: fsHeader, font: helveticaFont });
+
+        const pdfBytes = await pdfDoc.save();
+        const blob = new Blob([pdfBytes], { type: "application/pdf" });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `E-Sign_${noSurat.replace(/\//g, '-')}.pdf`; 
+        link.click();
+    }
+
+    async function kirimKeDatabase(token, nomorSurat, namaPenandatangan, namaDokumen) {
+        const url = `${SCRIPT_URL}?token=${encodeURIComponent(token)}&nomor_surat=${encodeURIComponent(nomorSurat)}&nama_penandatangan=${encodeURIComponent(namaPenandatangan)}&nama_dokumen=${encodeURIComponent(namaDokumen)}`;
+        await fetch(url, { method: 'POST', mode: 'no-cors' });
+    }
+</script>
+
+</body>
+</html>
