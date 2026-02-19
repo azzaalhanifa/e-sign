@@ -269,7 +269,7 @@
             const token = Math.random().toString(36).substring(2, 10).toUpperCase();
             const namaDokumen = fileInput.files[0].name;
             const waktuSekarang = new Date().toLocaleString("id-ID");
-            const urlVerifikasi = `https://sistem-ttd-anda.github.io/verify.html?token=${token}`;
+            const urlVerifikasi = `https://azzaalhanifa.github.io/e-sign/verify.html?token=${token}`;
             const qrBase64 = await generateQRCodeBase64(urlVerifikasi);
 
             // 1. Hitung Skala dari Slider
@@ -374,4 +374,5 @@
 </script>
 
 </body>
+
 </html>
