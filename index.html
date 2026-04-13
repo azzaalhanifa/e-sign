@@ -134,6 +134,7 @@
     const previewTeks = document.getElementById('previewTeks');
     const bulanTahunBox = document.getElementById('bulanTahunBox');
     let bulanRomawi = "", tahunSekarang = "";
+    
     function inisialisasiTanggal() {
         const waktu = new Date();
         tahunSekarang = waktu.getFullYear();
@@ -142,12 +143,14 @@
         bulanTahunBox.innerText = `${bulanRomawi}/${tahunSekarang}`;
         updatePreview();
     }
+    
     function updatePreview() {
         const n = noUrut.value || "000";
         const k = kodeSurat.value;
         const d = departemen.value || "INSTANSI";
         previewTeks.innerText = `${n}/${k}/${d}/${bulanRomawi}/${tahunSekarang}`;
     }
+    
     noUrut.addEventListener('input', updatePreview);
     kodeSurat.addEventListener('change', updatePreview);
     departemen.addEventListener('input', updatePreview);
@@ -167,22 +170,47 @@
     const resizeSlider = document.getElementById('resizeSlider');
     const sliderValueDisplay = document.getElementById('sliderValue');
 
-    // Ukuran dasar kotak tanda tangan (saat skala 1.0x)
-    const BASE_WIDTH = 260;
-    const BASE_HEIGHT = 80;
+    // Ukuran dasar dalam SATUAN POIN PDF, bukan piksel layar
+    const BASE_PDF_WIDTH = 230; 
+    const BASE_PDF_HEIGHT = 70;
 
-    // Inisialisasi ukuran awal kotak
+    // Fungsi ukuran kotak dinamis berdasarkan rasio layar web terhadap asli PDF
     function updateBoxSize(scaleFactor) {
-        dragBox.style.width = (BASE_WIDTH * scaleFactor) + 'px';
-        dragBox.style.height = (BASE_HEIGHT * scaleFactor) + 'px';
-        sliderValueDisplay.innerText = scaleFactor + 'x';
+        const wrapper = document.getElementById('pdf-wrapper');
+        
+        // Jika PDF belum dimuat sepenuhnya, gunakan ukuran default
+        if (!originalPdfWidth || wrapper.offsetWidth === 0) {
+            dragBox.style.width = (BASE_PDF_WIDTH * scaleFactor) + 'px';
+            dragBox.style.height = (BASE_PDF_HEIGHT * scaleFactor) + 'px';
+            sliderValueDisplay.innerText = scaleFactor.toFixed(1) + 'x';
+            return;
+        }
+
+        // Hitung rasio ukuran layar terhadap ukuran asli PDF
+        const visualScale = wrapper.offsetWidth / originalPdfWidth;
+
+        // Sesuaikan ukuran kotak HTML berdasarkan rasio visual
+        const screenWidth = BASE_PDF_WIDTH * visualScale * scaleFactor;
+        const screenHeight = BASE_PDF_HEIGHT * visualScale * scaleFactor;
+
+        dragBox.style.width = screenWidth + 'px';
+        dragBox.style.height = screenHeight + 'px';
+        sliderValueDisplay.innerText = scaleFactor.toFixed(1) + 'x';
     }
+
     // Set ukuran awal
-    updateBoxSize(resizeSlider.value);
+    updateBoxSize(parseFloat(resizeSlider.value));
 
     // Event Listener untuk Slider
     resizeSlider.addEventListener('input', function(e) {
-        updateBoxSize(e.target.value);
+        updateBoxSize(parseFloat(e.target.value));
+    });
+
+    // Event Listener untuk penyesuaian otomatis saat ukuran layar peramban berubah
+    window.addEventListener('resize', () => {
+        if (pdfDocJs) {
+            updateBoxSize(parseFloat(resizeSlider.value));
+        }
     });
 
     fileInput.addEventListener('change', function(e) {
@@ -212,13 +240,18 @@
             originalPdfHeight = viewport.height / scale;
             canvas.height = viewport.height; canvas.width = viewport.width;
             const renderContext = { canvasContext: ctx, viewport: viewport };
+            
             page.render(renderContext).promise.then(function() {
                 pageRendering = false;
                 if (pageNumPending !== null) { renderPage(pageNumPending); pageNumPending = null; }
+                
+                // Sinkronkan kotak setiap kali halaman selesai dirender
+                updateBoxSize(parseFloat(resizeSlider.value));
             });
         });
         document.getElementById('page_num').textContent = num;
     }
+    
     function queueRenderPage(num) { if (pageRendering) { pageNumPending = num; } else { renderPage(num); } }
     function prevPage() { if (pageNum <= 1) return; pageNum--; queueRenderPage(pageNum); }
     function nextPage() { if (pageNum >= pdfDocJs.numPages) return; pageNum++; queueRenderPage(pageNum); }
@@ -236,6 +269,7 @@
         offsetX = clientX - dragBox.getBoundingClientRect().left;
         offsetY = clientY - dragBox.getBoundingClientRect().top;
     }
+    
     function doDrag(e) {
         if (!isDragging) return;
         if(e.touches) e.preventDefault(); 
@@ -244,10 +278,12 @@
         const wrapperRect = document.getElementById('pdf-wrapper').getBoundingClientRect();
         let x = clientX - wrapperRect.left - offsetX;
         let y = clientY - wrapperRect.top - offsetY;
+        
         // Batasi agar tidak keluar area
         if (x < 0) x = 0; if (y < 0) y = 0;
         if (x + dragBox.offsetWidth > wrapperRect.width) x = wrapperRect.width - dragBox.offsetWidth;
         if (y + dragBox.offsetHeight > wrapperRect.height) y = wrapperRect.height - dragBox.offsetHeight;
+        
         dragBox.style.left = x + 'px'; dragBox.style.top = y + 'px';
     }
     function endDrag() { isDragging = false; }
@@ -340,14 +376,14 @@
         const lhSmall = baseLineHeightSmall * scaleFactor;
         const lhBig = baseLineHeightBig * scaleFactor;
 
-        // 1. Gambar QR Code (koordinat Y awal perlu disesuaikan sedikit agar pas di tengah kotak visual)
-        const qrYAdjusted = targetY + (5 * scaleFactor);
+        // 1. Gambar QR Code (Beri margin bawah sedikit agar pas di dalam kotak)
+        const qrYAdjusted = targetY + (2.5 * scaleFactor); 
         pageToSign.drawImage(qrImage, { x: targetX, y: qrYAdjusted, width: finalQrSize, height: finalQrSize });
 
-        // 2. Tulis Teks (Posisi dan ukuran font menyesuaikan skala)
+        // 2. Tulis Teks
         const textX = targetX + finalQrSize + finalSpacing;
-        // Titik mulai teks Y dihitung dari posisi QR ditambah offset tertentu yang diskalakan
-        let textY = qrYAdjusted + (52 * scaleFactor); 
+        // Titik mulai teks Y dihitung dari posisi QR (Start Y baris teks pertama)
+        let textY = qrYAdjusted + (50 * scaleFactor); 
 
         pageToSign.drawText("Ditandatangani secara elektronik:", { x: textX, y: textY, size: fsHeader, font: helveticaFont, color: PDFLib.rgb(0.4, 0.4, 0.4) });
         textY -= lhBig;
@@ -374,5 +410,4 @@
 </script>
 
 </body>
-
 </html>
